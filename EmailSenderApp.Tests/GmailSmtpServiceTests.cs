@@ -1,6 +1,9 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using EmailSenderApp.Models;
 using EmailSenderApp.Services;
+using MailKit.Security;
 using MimeKit;
 using Xunit;
 
@@ -225,5 +228,264 @@ public sealed class GmailSmtpServiceTests
     public void FormatFileSize_FormatsBytesKilobytesAndMegabytes(long bytes, string expected)
     {
         Assert.Equal(expected, GmailSmtpService.FormatFileSize(bytes));
+    }
+
+    [Theory]
+    [InlineData("", 587, "user@gmail.com", "secret", "to@gmail.com", "Subject")]
+    [InlineData("smtp.gmail.com", 0, "user@gmail.com", "secret", "to@gmail.com", "Subject")]
+    [InlineData("smtp.gmail.com", 587, "bad-email", "secret", "to@gmail.com", "Subject")]
+    [InlineData("smtp.gmail.com", 587, "user@gmail.com", "   ", "to@gmail.com", "Subject")]
+    [InlineData("smtp.gmail.com", 587, "user@gmail.com", "secret", "", "Subject")]
+    [InlineData("smtp.gmail.com", 587, "user@gmail.com", "secret", "to@gmail.com", "   ")]
+    public async Task SendEmailAsync_ValidatesRequiredFields(
+        string host,
+        int port,
+        string sender,
+        string appPassword,
+        string to,
+        string subject)
+    {
+        var service = new GmailSmtpService();
+        var model = new EmailMessageModel
+        {
+            SmtpHost = host,
+            SmtpPort = port,
+            SenderEmail = sender,
+            AppPassword = appPassword,
+            ToRecipients = to,
+            Subject = subject,
+            Body = "Nội dung kiểm thử"
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SendEmailAsync(model, SecureSocketOptions.None));
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_EndToEndOverLoopbackSmtp_SendsVietnameseUtf8AttachmentAndRedactsLog()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var tempDir = Path.Combine(Path.GetTempPath(), $"EmailLoopback_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var attachmentPath = Path.Combine(tempDir, "Báo cáo mạng máy tính.txt");
+
+        try
+        {
+            const string attachmentText = "Nội dung tệp đính kèm tiếng Việt: ă, â, đ, ê, ô, ơ, ư.";
+            await File.WriteAllTextAsync(attachmentPath, attachmentText, new UTF8Encoding(false), cts.Token);
+
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+            var capture = new CapturedSmtpTransaction();
+            var serverTask = RunLoopbackSmtpServerAsync(listener, capture, rejectAuth: false, cts.Token);
+
+            var service = new GmailSmtpService();
+            var model = new EmailMessageModel
+            {
+                SmtpHost = "127.0.0.1",
+                SmtpPort = port,
+                SenderEmail = "nguoigui@gmail.com",
+                SenderName = "Nguyễn Văn Ánh",
+                AppPassword = "fake pass word 1234",
+                ToRecipients = "nguoinhan@gmail.com",
+                CcRecipients = "donggui@uit.edu.vn",
+                BccRecipients = "ancanh@outlook.com",
+                Subject = "Kiểm tra gửi email tiếng Việt qua SMTP – NT106",
+                Body = "Xin chào,\r\nĐây là thư kiểm thử end-to-end tiếng Việt có dấu.\r\n.Dòng bắt đầu bằng dấu chấm để kiểm tra dot-stuffing.",
+                IsHtml = false,
+                AttachmentPaths = [attachmentPath]
+            };
+
+            var result = await service.SendEmailAsync(model, SecureSocketOptions.None, cts.Token);
+            await serverTask;
+
+            Assert.Contains("2.0.0 OK test-queue-id - mock", result.ServerResponse);
+
+            Assert.Equal(3, capture.EnvelopeRecipients.Count);
+            Assert.Contains("nguoinhan@gmail.com", capture.EnvelopeRecipients);
+            Assert.Contains("donggui@uit.edu.vn", capture.EnvelopeRecipients);
+            Assert.Contains("ancanh@outlook.com", capture.EnvelopeRecipients);
+
+            using var mimeStream = new MemoryStream(Encoding.UTF8.GetBytes(capture.RawMimeData));
+            using var transmitted = await MimeMessage.LoadAsync(mimeStream, cts.Token);
+
+            Assert.Equal("Nguyễn Văn Ánh", Assert.Single(transmitted.From.Mailboxes).Name);
+            Assert.Equal("Kiểm tra gửi email tiếng Việt qua SMTP – NT106", transmitted.Subject);
+            Assert.Contains("Đây là thư kiểm thử end-to-end tiếng Việt có dấu.", transmitted.TextBody);
+            Assert.Contains(".Dòng bắt đầu bằng dấu chấm", transmitted.TextBody);
+            Assert.Empty(transmitted.Bcc);
+
+            var attachment = Assert.IsAssignableFrom<MimePart>(Assert.Single(transmitted.Attachments));
+            Assert.Equal("Báo cáo mạng máy tính.txt", attachment.FileName);
+            Assert.NotNull(attachment.Content);
+            using var decodedAttachment = new MemoryStream();
+            await attachment.Content.DecodeToAsync(decodedAttachment, cts.Token);
+            Assert.Equal(attachmentText, Encoding.UTF8.GetString(decodedAttachment.ToArray()));
+
+            Assert.DoesNotContain("fakepassword1234", result.RedactedProtocolLog);
+            Assert.DoesNotContain(Convert.ToBase64String(Encoding.UTF8.GetBytes("fakepassword1234")), result.RedactedProtocolLog);
+            Assert.Contains("C: EHLO", result.RedactedProtocolLog);
+            Assert.Contains("C: AUTH [REDACTED]", result.RedactedProtocolLog);
+            Assert.Contains("C: MAIL FROM:<nguoigui@gmail.com>", result.RedactedProtocolLog);
+            Assert.Contains("C: RCPT TO:<ancanh@outlook.com>", result.RedactedProtocolLog);
+            Assert.Contains("C: DATA", result.RedactedProtocolLog);
+            Assert.Contains("250 2.0.0 OK test-queue-id - mock", result.RedactedProtocolLog);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenServerRejectsAuth_ThrowsFriendlyVietnameseError()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var capture = new CapturedSmtpTransaction();
+        var serverTask = RunLoopbackSmtpServerAsync(listener, capture, rejectAuth: true, cts.Token);
+
+        var service = new GmailSmtpService();
+        var model = new EmailMessageModel
+        {
+            SmtpHost = "127.0.0.1",
+            SmtpPort = port,
+            SenderEmail = "nguoigui@gmail.com",
+            AppPassword = "wrong app pass word",
+            ToRecipients = "nguoinhan@gmail.com",
+            Subject = "Test Auth Failure",
+            Body = "Body"
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.SendEmailAsync(model, SecureSocketOptions.None, cts.Token));
+        await serverTask;
+
+        Assert.Contains("Xác thực Gmail thất bại", ex.Message);
+    }
+
+    private static async Task RunLoopbackSmtpServerAsync(
+        TcpListener listener,
+        CapturedSmtpTransaction capture,
+        bool rejectAuth,
+        CancellationToken cancellationToken)
+    {
+        using var client = await listener.AcceptTcpClientAsync(cancellationToken);
+        await using var stream = client.GetStream();
+        using var reader = new StreamReader(stream, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true)
+        {
+            NewLine = "\r\n",
+            AutoFlush = true
+        };
+
+        await writer.WriteLineAsync("220 localhost ESMTP MockSmtpServer");
+
+        var mimeBuilder = new StringBuilder();
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var line = await reader.ReadLineAsync(cancellationToken);
+            if (line is null)
+            {
+                break;
+            }
+
+            if (line.StartsWith("EHLO", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("HELO", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("250-localhost");
+                await writer.WriteLineAsync("250-PIPELINING");
+                await writer.WriteLineAsync("250-SIZE 35882577");
+                await writer.WriteLineAsync("250-8BITMIME");
+                await writer.WriteLineAsync("250-AUTH PLAIN LOGIN");
+                await writer.WriteLineAsync("250 SMTPUTF8");
+            }
+            else if (line.StartsWith("AUTH PLAIN", StringComparison.OrdinalIgnoreCase))
+            {
+                if (line.Trim().Equals("AUTH PLAIN", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("334 ");
+                    _ = await reader.ReadLineAsync(cancellationToken);
+                }
+
+                await writer.WriteLineAsync(rejectAuth
+                    ? "535 5.7.8 Username and Password not accepted"
+                    : "235 2.7.0 Accepted");
+            }
+            else if (line.StartsWith("AUTH LOGIN", StringComparison.OrdinalIgnoreCase))
+            {
+                if (rejectAuth)
+                {
+                    await writer.WriteLineAsync("535 5.7.8 Username and Password not accepted");
+                }
+                else
+                {
+                    await writer.WriteLineAsync("334 VXNlcm5hbWU6");
+                    _ = await reader.ReadLineAsync(cancellationToken);
+                    await writer.WriteLineAsync("334 UGFzc3dvcmQ6");
+                    _ = await reader.ReadLineAsync(cancellationToken);
+                    await writer.WriteLineAsync("235 2.7.0 Accepted");
+                }
+            }
+            else if (line.StartsWith("MAIL FROM:", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("250 2.1.0 OK");
+            }
+            else if (line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
+            {
+                var start = line.IndexOf('<');
+                var end = line.IndexOf('>');
+                if (start >= 0 && end > start)
+                {
+                    capture.EnvelopeRecipients.Add(line[(start + 1)..end]);
+                }
+
+                await writer.WriteLineAsync("250 2.1.5 OK");
+            }
+            else if (line.Equals("DATA", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("354 Start mail input; end with <CRLF>.<CRLF>");
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    var dataLine = await reader.ReadLineAsync(cancellationToken);
+                    if (dataLine is null || dataLine == ".")
+                    {
+                        break;
+                    }
+
+                    if (dataLine.StartsWith("..", StringComparison.Ordinal))
+                    {
+                        dataLine = dataLine[1..];
+                    }
+
+                    mimeBuilder.Append(dataLine).Append("\r\n");
+                }
+
+                capture.RawMimeData = mimeBuilder.ToString();
+                await writer.WriteLineAsync("250 2.0.0 OK test-queue-id - mock");
+            }
+            else if (line.Equals("QUIT", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("221 2.0.0 Bye");
+                break;
+            }
+            else
+            {
+                await writer.WriteLineAsync("250 OK");
+            }
+        }
+    }
+
+    private sealed class CapturedSmtpTransaction
+    {
+        public List<string> EnvelopeRecipients { get; } = [];
+        public string RawMimeData { get; set; } = string.Empty;
     }
 }

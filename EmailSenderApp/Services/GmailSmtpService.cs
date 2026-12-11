@@ -46,7 +46,13 @@ public sealed class GmailSmtpService
         return results;
     }
 
-    public async Task<EmailSendResult> SendEmailAsync(EmailMessageModel model, CancellationToken cancellationToken = default)
+    public Task<EmailSendResult> SendEmailAsync(EmailMessageModel model, CancellationToken cancellationToken = default)
+        => SendEmailAsync(model, secureOptionsOverride: null, cancellationToken);
+
+    internal async Task<EmailSendResult> SendEmailAsync(
+        EmailMessageModel model,
+        SecureSocketOptions? secureOptionsOverride,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(model);
 
@@ -88,9 +94,9 @@ public sealed class GmailSmtpService
             using (var logger = new ProtocolLogger(logStream, leaveOpen: true))
             using (var client = new SmtpClient(logger))
             {
-                var secureOption = model.SmtpPort == 465
+                var secureOption = secureOptionsOverride ?? (model.SmtpPort == 465
                     ? SecureSocketOptions.SslOnConnect
-                    : SecureSocketOptions.StartTls;
+                    : SecureSocketOptions.StartTls);
 
                 await client.ConnectAsync(model.SmtpHost.Trim(), model.SmtpPort, secureOption, cancellationToken);
                 await client.AuthenticateAsync(senderAddress.Address, normalizedPassword, cancellationToken);

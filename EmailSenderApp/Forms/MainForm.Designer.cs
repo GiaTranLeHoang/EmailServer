@@ -191,13 +191,14 @@ partial class MainForm
         tlpRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 44F));
 
         // pnlHeader
+        pnlHeader.AutoSize = true;
+        pnlHeader.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         pnlHeader.BackColor = Color.FromArgb(232, 241, 252);
         pnlHeader.Controls.Add(lblHeaderSubtitle);
         pnlHeader.Controls.Add(lblHeaderTitle);
         pnlHeader.Dock = DockStyle.Fill;
         pnlHeader.Margin = new Padding(0, 0, 0, 8);
         pnlHeader.Padding = new Padding(12, 8, 12, 8);
-        pnlHeader.Size = new Size(896, 54);
 
         lblHeaderTitle.AutoSize = true;
         lblHeaderTitle.Dock = DockStyle.Top;
@@ -251,6 +252,7 @@ partial class MainForm
 
         txtSenderEmail.Dock = DockStyle.Fill;
         txtSenderEmail.Margin = new Padding(2, 4, 14, 4);
+        txtSenderEmail.Name = "txtSenderEmail";
         txtSenderEmail.PlaceholderText = "your.email@gmail.com";
 
         lblSenderName.Anchor = AnchorStyles.Left;
@@ -260,6 +262,7 @@ partial class MainForm
 
         txtSenderName.Dock = DockStyle.Fill;
         txtSenderName.Margin = new Padding(2, 4, 2, 4);
+        txtSenderName.Name = "txtSenderName";
         txtSenderName.PlaceholderText = "VD: Nguyễn Văn A";
 
         lblAppPassword.Anchor = AnchorStyles.Left;
@@ -283,12 +286,14 @@ partial class MainForm
 
         txtAppPassword.Dock = DockStyle.Fill;
         txtAppPassword.Margin = new Padding(0, 2, 6, 2);
+        txtAppPassword.Name = "txtAppPassword";
         txtAppPassword.PlaceholderText = "Nhập 16 ký tự App Password";
         txtAppPassword.UseSystemPasswordChar = true;
 
         chkShowPassword.Anchor = AnchorStyles.Left;
         chkShowPassword.AutoSize = true;
         chkShowPassword.Margin = new Padding(0, 4, 8, 2);
+        chkShowPassword.Name = "chkShowPassword";
         chkShowPassword.Text = "Hiện";
         chkShowPassword.CheckedChanged += chkShowPassword_CheckedChanged;
 
@@ -319,6 +324,7 @@ partial class MainForm
 
         txtSmtpHost.Dock = DockStyle.Fill;
         txtSmtpHost.Margin = new Padding(0, 2, 4, 2);
+        txtSmtpHost.Name = "txtSmtpHost";
         txtSmtpHost.Text = "smtp.gmail.com";
 
         lblPortSeparator.Anchor = AnchorStyles.Left;
@@ -329,6 +335,7 @@ partial class MainForm
         numSmtpPort.Margin = new Padding(0, 2, 0, 2);
         numSmtpPort.Maximum = 65535;
         numSmtpPort.Minimum = 1;
+        numSmtpPort.Name = "numSmtpPort";
         numSmtpPort.Size = new Size(76, 24);
         numSmtpPort.Value = 587;
 
@@ -367,6 +374,7 @@ partial class MainForm
 
         txtTo.Dock = DockStyle.Fill;
         txtTo.Margin = new Padding(2, 3, 2, 3);
+        txtTo.Name = "txtTo";
         txtTo.PlaceholderText = "nguoinhan1@gmail.com, nguoinhan2@uit.edu.vn";
 
         lblCc.Anchor = AnchorStyles.Left;
@@ -390,6 +398,7 @@ partial class MainForm
 
         txtCc.Dock = DockStyle.Fill;
         txtCc.Margin = new Padding(0, 2, 0, 2);
+        txtCc.Name = "txtCc";
         txtCc.PlaceholderText = "Tùy chọn, nhiều email cách nhau bằng dấu phẩy";
 
         lblBcc.Anchor = AnchorStyles.Left;
@@ -399,6 +408,7 @@ partial class MainForm
 
         txtBcc.Dock = DockStyle.Fill;
         txtBcc.Margin = new Padding(0, 2, 0, 2);
+        txtBcc.Name = "txtBcc";
         txtBcc.PlaceholderText = "Tùy chọn, ẩn danh sách người nhận";
 
         lblSubject.Anchor = AnchorStyles.Left;
@@ -420,11 +430,13 @@ partial class MainForm
 
         txtSubject.Dock = DockStyle.Fill;
         txtSubject.Margin = new Padding(0, 2, 10, 2);
+        txtSubject.Name = "txtSubject";
         txtSubject.PlaceholderText = "Nhập tiêu đề email tiếng Việt có dấu...";
 
         chkIsHtml.Anchor = AnchorStyles.Left;
         chkIsHtml.AutoSize = true;
         chkIsHtml.Margin = new Padding(0, 4, 0, 2);
+        chkIsHtml.Name = "chkIsHtml";
         chkIsHtml.Text = "Gửi nội dung dạng HTML";
 
         lblBody.Anchor = AnchorStyles.Top | AnchorStyles.Left;
@@ -436,6 +448,7 @@ partial class MainForm
         txtBody.Dock = DockStyle.Fill;
         txtBody.Margin = new Padding(2, 4, 2, 2);
         txtBody.Multiline = true;
+        txtBody.Name = "txtBody";
         txtBody.PlaceholderText = "Nhập nội dung email tiếng Việt có dấu...";
         txtBody.ScrollBars = ScrollBars.Vertical;
 
@@ -542,18 +555,21 @@ partial class MainForm
         btnSend.Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold, GraphicsUnit.Point);
         btnSend.ForeColor = Color.White;
         btnSend.Margin = new Padding(0, 0, 8, 0);
+        btnSend.Name = "btnSend";
         btnSend.Size = new Size(138, 34);
         btnSend.Text = "Gửi Email";
         btnSend.UseVisualStyleBackColor = false;
         btnSend.Click += btnSend_Click;
 
         btnClearForm.Margin = new Padding(0, 0, 8, 0);
+        btnClearForm.Name = "btnClearForm";
         btnClearForm.Size = new Size(124, 34);
         btnClearForm.Text = "Xóa nội dung";
         btnClearForm.UseVisualStyleBackColor = true;
         btnClearForm.Click += btnClearForm_Click;
 
         btnSaveLog.Margin = new Padding(0, 0, 10, 0);
+        btnSaveLog.Name = "btnSaveLog";
         btnSaveLog.Size = new Size(120, 34);
         btnSaveLog.Text = "Lưu log (.txt)";
         btnSaveLog.UseVisualStyleBackColor = true;
@@ -586,6 +602,7 @@ partial class MainForm
         txtLog.Font = new Font("Consolas", 8.5F, FontStyle.Regular, GraphicsUnit.Point);
         txtLog.ForeColor = Color.FromArgb(30, 35, 42);
         txtLog.Multiline = true;
+        txtLog.Name = "txtLog";
         txtLog.ReadOnly = true;
         txtLog.ScrollBars = ScrollBars.Vertical;
 
