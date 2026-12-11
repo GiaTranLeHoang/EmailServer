@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="EmailSenderApp/EmailSenderApp.csproj" />
+  <Project Path="EmailSenderApp.Tests/EmailSenderApp.Tests.csproj" />
+</Solution>
